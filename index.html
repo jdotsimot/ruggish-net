@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Ruggish-Net Terminal</title>
+    <style>
+        @font-face {
+            font-family: 'Modern-DOS';
+            src: url('https://fonts.cdnfonts.com/css/modern-dos-8x16');
+        }
+        body {
+            background-color: #000;
+            color: #00ff00;
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+            text-shadow: 0 0 5px #00ff00;
+        }
+        .crt-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            background-size: 100% 3px, 3px 100%;
+            pointer-events: none;
+            z-index: 10;
+        }
+        .terminal {
+            width: 80%;
+            height: 80%;
+            border: 2px solid #00ff00;
+            padding: 20px;
+            overflow-y: auto;
+            position: relative;
+            box-shadow: 0 0 20px #004400;
+        }
+        .message { margin-bottom: 10px; line-height: 1.4; }
+        .timestamp { color: #008800; margin-right: 10px; }
+        .user { font-weight: bold; margin-right: 5px; }
+        .cursor {
+            display: inline-block;
+            width: 10px;
+            height: 18px;
+            background-color: #00ff00;
+            animation: blink 1s step-end infinite;
+            vertical-align: middle;
+        }
+        @keyframes blink { 50% { opacity: 0; } }
+        ::-webkit-scrollbar { width: 10px; }
+        ::-webkit-scrollbar-track { background: #000; }
+        ::-webkit-scrollbar-thumb { background: #004400; }
+    </style>
+</head>
+<body>
+    <div class="crt-overlay"></div>
+    <div class="terminal" id="terminal">
+        <div id="messages"></div>
+        <div class="message">> LOADING SYSTEM...<br>> CONNECTION ESTABLISHED...<br>> WELCOME TO RUGGISH-NET v1.0.4<br><br></div>
+        <div class="message">> <span class="cursor"></span></div>
+    </div>
+    <script>
+        async function loadMessages() {
+            try {
+                const response = await fetch('messages.json');
+                const data = await response.json();
+                const container = document.getElementById('messages');
+                data.forEach(msg => {
+                    const div = document.createElement('div');
+                    div.className = 'message';
+                    div.innerHTML = `<span class="timestamp">[${msg.time}]</span> <span class="user">${msg.user}:</span> ${msg.text}`;
+                    container.appendChild(div);
+                });
+                document.getElementById('terminal').scrollTop = document.getElementById('terminal').scrollHeight;
+            } catch (e) {
+                console.error("Failed to load messages", e);
+            }
+        }
+        loadMessages();
+    </script>
+</body>
+</html>
