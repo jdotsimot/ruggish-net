@@ -33,22 +33,46 @@
             height: 80%;
             border: 2px solid #00ff00;
             padding: 20px;
-            overflow-y: auto;
+            overflow: hidden;
             position: relative;
             box-shadow: 0 0 20px #004400;
+            display: flex;
+            flex-direction: column;
         }
-        .message { margin-bottom: 10px; line-height: 1.4; }
+        #messages-container {
+            flex-grow: 1;
+            overflow-y: auto;
+            margin-bottom: 10px;
+            padding-right: 10px;
+        }
+        .message { margin-bottom: 10px; line-height: 1.4; word-wrap: break-word; }
         .timestamp { color: #008800; margin-right: 10px; }
         .user { font-weight: bold; margin-right: 5px; }
-        .cursor {
-            display: inline-block;
-            width: 10px;
-            height: 18px;
-            background-color: #00ff00;
-            animation: blink 1s step-end infinite;
-            vertical-align: middle;
+        .system-msg { color: #00ff00; font-style: italic; }
+
+        .input-area {
+            display: flex;
+            align-items: center;
+            border-top: 1px solid #004400;
+            padding-top: 10px;
+            flex-shrink: 0;
         }
-        @keyframes blink { 50% { opacity: 0; } }
+        #prompt {
+            color: #00ff00;
+            margin-right: 10px;
+            white-space: nowrap;
+        }
+        #message-input {
+            background: transparent;
+            border: none;
+            color: #00ff00;
+            font-family: inherit;
+            font-size: inherit;
+            outline: none;
+            flex-grow: 1;
+            text-shadow: 0 0 5px #00ff00;
+        }
+
         ::-webkit-scrollbar { width: 10px; }
         ::-webkit-scrollbar-track { background: #000; }
         ::-webkit-scrollbar-thumb { background: #004400; }
@@ -57,28 +81,188 @@
 <body>
     <div class="crt-overlay"></div>
     <div class="terminal" id="terminal">
-        <div id="messages"></div>
-        <div class="message">> LOADING SYSTEM...<br>> CONNECTION ESTABLISHED...<br>> WELCOME TO RUGGISH-NET v1.0.4<br><br></div>
-        <div class="message">> <span class="cursor"></span></div>
+        <div id="messages-container">
+            <div id="system-info" class="message">
+                > LOADING SYSTEM...<br>
+                > CONNECTION ESTABLISHED...<br>
+                > WELCOME TO RUGGISH-NET v1.1.0<br>
+                > COMMANDS: /nick [name], /clear<br><br>
+            </div>
+            <div id="messages"></div>
+        </div>
+        <div class="input-area">
+            <span id="prompt">GUEST@RUGGISH-NET:~$</span>
+            <input type="text" id="message-input" autocomplete="off" autofocus>
+        </div>
     </div>
+
     <script>
+        const DOC_ID = 'd9db5b8798f2411487c9c2d419d38f10';
+        const API_URL = `https://api.jsoneditoronline.org/v1/docs/${DOC_ID}`;
+
+        const messagesDiv = document.getElementById('messages');
+        const messagesContainer = document.getElementById('messages-container');
+        const messageInput = document.getElementById('message-input');
+        const promptSpan = document.getElementById('prompt');
+
+        let currentUser = localStorage.getItem('ruggish_user') || 'GUEST';
+        promptSpan.textContent = `${currentUser}@RUGGISH-NET:~$`;
+
+        let lastDataHash = '';
+        let isInitialLoad = true;
+
         async function loadMessages() {
+            try {
+                const response = await fetch(API_URL);
+                if (!response.ok) throw new Error('Fetch failed');
+                const doc = await response.json();
+                const data = JSON.parse(doc.data);
+
+                if (!Array.isArray(data)) {
+                    console.error("Data is not an array", data);
+                    return;
+                }
+
+                const dataString = JSON.stringify(data);
+                if (dataString === lastDataHash) return;
+                lastDataHash = dataString;
+
+                renderMessages(data);
+
+                if (isInitialLoad) {
+                    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+                    isInitialLoad = false;
+                }
+            } catch (e) {
+                console.error("Failed to load messages", e);
+                if (isInitialLoad) {
+                    loadFallbackMessages();
+                }
+            }
+        }
+
+        async function loadFallbackMessages() {
             try {
                 const response = await fetch('messages.json');
                 const data = await response.json();
-                const container = document.getElementById('messages');
-                data.forEach(msg => {
-                    const div = document.createElement('div');
-                    div.className = 'message';
-                    div.innerHTML = `<span class="timestamp">[${msg.time}]</span> <span class="user">${msg.user}:</span> ${msg.text}`;
-                    container.appendChild(div);
-                });
-                document.getElementById('terminal').scrollTop = document.getElementById('terminal').scrollHeight;
+                renderMessages(data);
+                addSystemMessage("NOTICE: RUNNING IN OFFLINE MODE.");
+                isInitialLoad = false;
             } catch (e) {
-                console.error("Failed to load messages", e);
+                console.error("Fallback load failed", e);
             }
         }
+
+        function renderMessages(data) {
+            const wasAtBottom = messagesContainer.scrollHeight - messagesContainer.scrollTop <= messagesContainer.clientHeight + 50;
+
+            messagesDiv.innerHTML = '';
+            data.forEach(msg => {
+                const div = document.createElement('div');
+                div.className = 'message';
+
+                const timeSpan = document.createElement('span');
+                timeSpan.className = 'timestamp';
+                timeSpan.textContent = `[${msg.time}] `;
+
+                const userSpan = document.createElement('span');
+                userSpan.className = 'user';
+                userSpan.textContent = `${msg.user}: `;
+
+                const textNode = document.createTextNode(msg.text);
+
+                div.appendChild(timeSpan);
+                div.appendChild(userSpan);
+                div.appendChild(textNode);
+
+                messagesDiv.appendChild(div);
+            });
+
+            if (wasAtBottom) {
+                messagesContainer.scrollTop = messagesContainer.scrollHeight;
+            }
+        }
+
+        async function sendMessage(text) {
+            if (!text.trim()) return;
+
+            const cmd = text.trim().toLowerCase();
+            if (cmd.startsWith('/nick ')) {
+                const newNick = text.substring(6).trim().toUpperCase().substring(0, 15);
+                if (newNick) {
+                    currentUser = newNick;
+                    localStorage.setItem('ruggish_user', currentUser);
+                    promptSpan.textContent = `${currentUser}@RUGGISH-NET:~$`;
+                    addSystemMessage(`Nickname changed to ${currentUser}`);
+                }
+                return;
+            }
+            if (cmd === '/clear') {
+                messagesDiv.innerHTML = '';
+                addSystemMessage("Buffer cleared.");
+                return;
+            }
+
+            try {
+                const response = await fetch(API_URL);
+                if (!response.ok) throw new Error('Fetch failed');
+                const doc = await response.json();
+                const data = JSON.parse(doc.data);
+
+                if (!Array.isArray(data)) throw new Error('Data is not an array');
+
+                const now = new Date();
+                const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+                const newMessage = {
+                    time: timeStr,
+                    user: currentUser,
+                    text: text.substring(0, 280)
+                };
+
+                data.push(newMessage);
+                if (data.length > 50) data.shift();
+
+                const putResponse = await fetch(API_URL, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        _id: DOC_ID,
+                        data: JSON.stringify(data)
+                    })
+                });
+
+                if (!putResponse.ok) throw new Error('PUT failed');
+
+                await loadMessages();
+            } catch (e) {
+                console.error("Failed to send message", e);
+                addSystemMessage("ERROR: CONNECTION LOST.");
+            }
+        }
+
+        function addSystemMessage(text) {
+            const div = document.createElement('div');
+            div.className = 'message system-msg';
+            div.textContent = `> ${text}`;
+            messagesDiv.appendChild(div);
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+
+        messageInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                const text = messageInput.value;
+                sendMessage(text);
+                messageInput.value = '';
+            }
+        });
+
+        document.getElementById('terminal').addEventListener('click', () => {
+            messageInput.focus();
+        });
+
         loadMessages();
+        setInterval(loadMessages, 5000);
     </script>
 </body>
 </html>
